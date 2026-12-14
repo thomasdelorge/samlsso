@@ -1622,14 +1622,6 @@ msgstr ""
 msgid "MetaUrl"
 msgstr ""
 
-#: templates/configForm/provider.html.twig:44
-msgid "Signing of the metadata document is controlled separately by Sign SP metadata."
-msgstr ""
-
-#: templates/configForm/provider.html.twig:49
-msgid "When exposure is enabled, metadata is published at:"
-msgstr ""
-
 #: templates/configForm/provider.html.twig:62
 msgid "AcsUrl"
 msgstr ""

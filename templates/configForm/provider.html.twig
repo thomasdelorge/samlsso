@@ -39,13 +39,7 @@
                                             <i class="ti ti-clipboard-copy disclose"></i>
                                         </button>
                                     </div>
-                                    <div class="form-text mb-0 mt-1">{{ __('Signing of the metadata document is controlled separately by Sign SP metadata.', plugin) }}</div>
                                 </div>
-                            {% else %}
-                                <p class="form-text text-muted mb-0 mt-2">
-                                    {{ __('When exposure is enabled, metadata is published at:', plugin) }}
-                                    <span class="font-monospace user-select-all d-inline-block mt-1">{{ metaUrl }}</span>
-                                </p>
                             {% endif %}
                         {% endset %}
                         {{ fields.sliderField(

@@ -107,17 +107,13 @@ class Meta
     /**
      * Accepts only a string that DOM can load as XML.
      *
-     * A Stringable object is cast once. Any other type, an empty string, or a
-     * document DOM rejects is refused.
+     * Any other type, an empty string, or a document DOM rejects is refused.
      *
      * @param mixed $metadata Value returned by Settings::getSPMetadata().
      * @return string|null XML document, or null when it must not be served.
      */
     private static function metadataDocument(mixed $metadata): ?string
     {
-        if (is_object($metadata) && method_exists($metadata, '__toString')) {
-            $metadata = (string) $metadata;
-        }
         if (!is_string($metadata) || $metadata === '') {
             return null;
         }
