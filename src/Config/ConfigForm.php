@@ -50,6 +50,7 @@ use Html;
 use Search;
 use Session;
 use Toolbox;
+use GlpiPlugin\Samlsso\Utility\IdpMetadataImporter;
 use GlpiPlugin\Samlsso\Config;
 use GlpiPlugin\Samlsso\ClaimMap;
 use GlpiPlugin\Samlsso\ScimLink;
@@ -146,6 +147,7 @@ class ConfigForm    //NOSONAR complexity by design.
             ConfigEntity::SP_CERTIFICATE, ConfigEntity::SP_KEY_SOURCE, ConfigEntity::SP_NAME_FORMAT,
             ConfigEntity::IDP_ENTITY_ID, ConfigEntity::IDP_SSO_URL, ConfigEntity::IDP_SLO_URL,
             ConfigEntity::IDP_CERTIFICATE, ConfigEntity::AUTHN_CONTEXT, ConfigEntity::AUTHN_COMPARE,
+            ConfigEntity::IDP_METADATA_URL, ConfigEntity::IDP_METADATA_AUTO_REFRESH,
             ConfigEntity::ENCRYPT_NAMEID, ConfigEntity::SIGN_AUTHN, ConfigEntity::SIGN_SLO_REQ,
             ConfigEntity::SIGN_SLO_RES, ConfigEntity::COMPRESS_REQ, ConfigEntity::COMPRESS_RES,
             ConfigEntity::XML_VALIDATION, ConfigEntity::DEST_VALIDATION, ConfigEntity::LOWERCASE_URL,
@@ -268,6 +270,7 @@ class ConfigForm    //NOSONAR complexity by design.
             ConfigEntity::SP_CERTIFICATE, ConfigEntity::SP_KEY_SOURCE, ConfigEntity::SP_KEY, ConfigEntity::SP_NAME_FORMAT,
             ConfigEntity::IDP_ENTITY_ID, ConfigEntity::IDP_SSO_URL, ConfigEntity::IDP_SLO_URL,
             ConfigEntity::IDP_CERTIFICATE, ConfigEntity::AUTHN_CONTEXT, ConfigEntity::AUTHN_COMPARE,
+            ConfigEntity::IDP_METADATA_URL, ConfigEntity::IDP_METADATA_AUTO_REFRESH,
             ConfigEntity::ENCRYPT_NAMEID, ConfigEntity::SIGN_AUTHN, ConfigEntity::SIGN_SLO_REQ,
             ConfigEntity::SIGN_SLO_RES, ConfigEntity::COMPRESS_REQ, ConfigEntity::COMPRESS_RES,
             ConfigEntity::XML_VALIDATION, ConfigEntity::DEST_VALIDATION, ConfigEntity::LOWERCASE_URL,
@@ -471,6 +474,12 @@ class ConfigForm    //NOSONAR complexity by design.
         }
         if ($action === 'generate_scim_token') {
             return $this->handleGenerateScimTokenAction($request);
+        }
+        if ($action === 'idp_metadata_preview') {
+            return $this->handleIdpMetadataPreviewAction($request);
+        }
+        if ($action === 'idp_metadata_refresh') {
+            return $this->handleIdpMetadataRefreshAction($request);
         }
 
         return $this->dispatchCrudFormAction($request);
@@ -682,6 +691,85 @@ class ConfigForm    //NOSONAR complexity by design.
             'token'   => $generated['plaintext'],
             'message' => __('New SCIM Bearer token generated. Copy it now; it cannot be displayed again.', PLUGIN_NAME),
         ]), Response::HTTP_OK, $jsonHeaders);
+    }
+
+    /**
+     * Parse pasted or remote IdP metadata and return what it contains. Never writes.
+     *
+     * @param Request $request Incoming HTTP request.
+     * @return Response JSON preview or error.
+     */
+    private function handleIdpMetadataPreviewAction(Request $request): Response
+    {
+        $jsonHeaders = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
+        $authError = $this->authorizeConfigJsonEndpoint(
+            $request,
+            __('Invalid request method for metadata import.', PLUGIN_NAME),
+            $jsonHeaders
+        );
+        if ($authError !== null) {
+            return $authError;
+        }
+
+        $xml = trim((string) $request->request->get('metadata_xml', ''));
+        if ($xml === '') {
+            $fetched = IdpMetadataImporter::fetch(trim((string) $request->request->get('metadata_url', '')));
+            if (isset($fetched['error'])) {
+                return new Response((string) json_encode(['success' => false] + $fetched), Response::HTTP_OK, $jsonHeaders);
+            }
+            $xml = $fetched['xml'];
+        }
+
+        $config = new Config();
+        $id = (int) $request->request->get('id', -1);
+        $storedEntityId = ($id > 0 && $config->getFromDB($id))
+            ? (string) ($config->fields[ConfigEntity::IDP_ENTITY_ID] ?? '')
+            : '';
+
+        $parsed = IdpMetadataImporter::parse($xml, $storedEntityId);
+        if (
+            !isset($parsed['error']) &&
+            $storedEntityId !== '' &&
+            $parsed['entity_id'] !== $storedEntityId &&
+            !$request->request->getBoolean('replace_entity_id')
+        ) {
+            $parsed = ['error' => sprintf(
+                __('⭕ Metadata entity ID "%s" differs from the configured one. Tick "Replace entity ID" to accept it.', PLUGIN_NAME),
+                $parsed['entity_id']
+            )];
+        }
+
+        return new Response(
+            (string) json_encode(['success' => !isset($parsed['error'])] + $parsed),
+            Response::HTTP_OK,
+            $jsonHeaders
+        );
+    }
+
+    /**
+     * Refresh a saved IdP from its stored metadata URL.
+     *
+     * @param Request $request Incoming HTTP request.
+     * @return Response JSON result.
+     */
+    private function handleIdpMetadataRefreshAction(Request $request): Response
+    {
+        $jsonHeaders = ['Content-Type' => 'application/json', 'Cache-Control' => 'no-store'];
+        $authError = $this->authorizeConfigJsonEndpoint(
+            $request,
+            __('Invalid request method for metadata refresh.', PLUGIN_NAME),
+            $jsonHeaders
+        );
+        if ($authError !== null) {
+            return $authError;
+        }
+
+        $result = IdpMetadataImporter::refresh(
+            (int) $request->request->get('id', -1),
+            'user #' . (int) \Session::getLoginUserID()
+        );
+
+        return new Response((string) json_encode($result), Response::HTTP_OK, $jsonHeaders);
     }
 
     /**
@@ -919,6 +1007,8 @@ class ConfigForm    //NOSONAR complexity by design.
                 ConfigEntity::IDP_SSO_URL,
                 ConfigEntity::IDP_SLO_URL,
                 ConfigEntity::IDP_CERTIFICATE,
+                ConfigEntity::IDP_METADATA_URL,
+                ConfigEntity::IDP_METADATA_AUTO_REFRESH,
                 ConfigEntity::AUTHN_CONTEXT,
                 ConfigEntity::AUTHN_COMPARE,
             ],

@@ -156,7 +156,153 @@
             </div>
 
             <div class="col-12 col-lg-6 mb-4">
-                <!-- Group 3: Identity Provider Certificates -->
+                <!-- Group 3: Import from metadata -->
+                <div class="samlsso-category-header">
+                    <i class="fas fa-file-import me-2 text-success"></i>{{ __('Import from metadata', plugin) }}
+                </div>
+                <div class="samlsso-category-body">
+                    <div class="mb-3">
+                        {% set error_helper %}
+                            {% if inputfields.idp_metadata_url is defined and inputfields.idp_metadata_url.errors %}
+                                <div class="form-text" style="color:red;">{{ inputfields.idp_metadata_url.errors }}</div>
+                            {% endif %}
+                        {% endset %}
+                        {% if inputfields.idp_metadata_url is defined %}
+                            {{ fields.textField(
+                                inputfields.idp_metadata_url.field,
+                                inputfields.idp_metadata_url.value,
+                                inputfields.idp_metadata_url.formtitle,
+                                {
+                                    'add_field_html': error_helper|raw,
+                                    helper: inputfields.idp_metadata_url.formexplain,
+                                }) }}
+                        {% endif %}
+                        {% if inputfields.idp_metadata_auto_refresh is defined %}
+                            {{ fields.sliderField(
+                                inputfields.idp_metadata_auto_refresh.field,
+                                inputfields.idp_metadata_auto_refresh.value,
+                                inputfields.idp_metadata_auto_refresh.formtitle,
+                                { helper: inputfields.idp_metadata_auto_refresh.formexplain }) }}
+                        {% endif %}
+                    </div>
+
+                    <details class="mb-2">
+                        <summary>{{ __('Or paste the metadata XML', plugin) }}</summary>
+                        {# No name attribute: never submitted with the configuration. #}
+                        <textarea id="samlsso-metadata-xml" class="form-control mt-2" rows="5" aria-label="{{ __('Metadata XML', plugin) }}"></textarea>
+                    </details>
+
+                    <div class="form-check mb-2">
+                        <input class="form-check-input" type="checkbox" id="samlsso-metadata-replace-entity">
+                        <label class="form-check-label" for="samlsso-metadata-replace-entity">{{ __('Replace entity ID', plugin) }}</label>
+                    </div>
+
+                    <div class="d-flex gap-2">
+                        <button type="button" class="btn btn-sm btn-outline-primary" id="samlsso-metadata-preview">{{ __('Preview', plugin) }}</button>
+                        <button type="button" class="btn btn-sm btn-outline-secondary" id="samlsso-metadata-refresh"
+                            {% if inputfields.id.value|default(-1) <= 0 or not (inputfields.idp_metadata_url.value|default('')) %}disabled{% endif %}
+                            title="{{ __('Uses the saved metadata URL', plugin) }}">{{ __('Refresh from metadata', plugin) }}</button>
+                    </div>
+                    <div id="samlsso-metadata-result" class="mt-3" aria-live="polite"></div>
+                </div>
+
+                <script>
+                $(function() {
+                    const $result = $('#samlsso-metadata-result');
+                    const failed = '{{ __("Request failed.", plugin)|escape("js") }}';
+                    let preview = null;
+
+                    function alertBox(type, text) {
+                        return $('<div class="alert py-2 mb-2"></div>').addClass('alert-' + type).text(text);
+                    }
+
+                    function post(data, done) {
+                        $result.empty();
+                        $.ajax({
+                            url: '{{ glpi_rootdoc }}',
+                            type: 'POST',
+                            dataType: 'json',
+                            data: Object.assign({
+                                _glpi_csrf_token: '{{ csrf_token }}',
+                                id: '{{ inputfields.id.value|default(-1) }}'
+                            }, data),
+                            success: done,
+                            error: function(xhr) {
+                                $result.append(alertBox('danger', (xhr.responseJSON && xhr.responseJSON.error) || failed));
+                            }
+                        });
+                    }
+
+                    // Metadata is untrusted: every value goes through .text().
+                    $(document).on('click', '#samlsso-metadata-preview', function() {
+                        post({
+                            action: 'idp_metadata_preview',
+                            metadata_url: $('[name="idp_metadata_url"]').val(),
+                            metadata_xml: $('#samlsso-metadata-xml').val(),
+                            replace_entity_id: $('#samlsso-metadata-replace-entity').is(':checked') ? 1 : 0
+                        }, function(response) {
+                            if (!response.success) {
+                                $result.append(alertBox('danger', response.error || failed));
+                                return;
+                            }
+                            preview = response;
+                            response.warnings.forEach(function(warning) {
+                                $result.append(alertBox('warning', warning));
+                            });
+                            const $table = $('<table class="table table-sm"></table>');
+                            [
+                                ['idp_entity_id', response.entity_id, '{{ inputfields.idp_entity_id.formtitle|e("js") }}'],
+                                ['idp_single_sign_on_service', response.sso_url, '{{ inputfields.idp_single_sign_on_service.formtitle|e("js") }}'],
+                                ['idp_single_logout_service', response.slo_url, '{{ inputfields.idp_single_logout_service.formtitle|e("js") }}']
+                            ].forEach(function(row) {
+                                if (!row[1]) {
+                                    return;
+                                }
+                                const changed = $('[name="' + row[0] + '"]').val() !== row[1];
+                                $('<tr></tr>')
+                                    .append($('<th></th>').text(row[2]))
+                                    .append($('<td class="text-break"></td>').text(row[1]))
+                                    .append($('<td></td>').text(changed ? '{{ __("changed", plugin)|escape("js") }}' : '='))
+                                    .appendTo($table);
+                            });
+                            response.certificates.forEach(function(cert) {
+                                $('<tr></tr>')
+                                    .append($('<th></th>').text('{{ __("Signing certificate", plugin)|escape("js") }}'))
+                                    .append($('<td class="text-break" colspan="2"></td>').text(cert.subject + ' — ' + cert.valid_to + ' — ' + cert.sha256))
+                                    .appendTo($table);
+                            });
+                            $result.append($table).append(
+                                $('<button type="button" class="btn btn-sm btn-primary" id="samlsso-metadata-apply"></button>')
+                                    .text('{{ __("Apply to form", plugin)|escape("js") }}')
+                            );
+                        });
+                    });
+
+                    $(document).on('click', '#samlsso-metadata-apply', function() {
+                        $('[name="idp_entity_id"]').val(preview.entity_id);
+                        if (preview.sso_url) {
+                            $('[name="idp_single_sign_on_service"]').val(preview.sso_url);
+                        }
+                        if (preview.slo_url) {
+                            $('[name="idp_single_logout_service"]').val(preview.slo_url);
+                        }
+                        $('[name="idp_certificate"]').val(preview.certificates.map(function(cert) { return cert.pem; }).join('\n'));
+                        $result.empty().append(alertBox('info', '{{ __("Form filled in. Review and save to apply.", plugin)|escape("js") }}'));
+                    });
+
+                    $(document).on('click', '#samlsso-metadata-refresh', function() {
+                        post({ action: 'idp_metadata_refresh' }, function(response) {
+                            if (response.changed) {
+                                window.location.reload();
+                                return;
+                            }
+                            $result.append(alertBox(response.success ? 'success' : 'danger', response.message || response.error || failed));
+                        });
+                    });
+                });
+                </script>
+
+                <!-- Group 4: Identity Provider Certificates -->
                 <div class="samlsso-category-header">
                     <i class="fas fa-certificate me-2 text-success"></i>{{ __('Identity Provider Certificates', plugin) }}
                 </div>
@@ -168,9 +314,9 @@
                                 <div id="textHelper" class="form-text" style="color:red;">{{ inputfields.idp_certificate.errors }}</div>
                             {% endif %}
                             {% set idp_validate = inputfields.idp_certificate.validate|default({}) %}
-                            {% if idp_validate.subject.CN|default(false) == true %}
-                                <div id="textHelper" class="form-text" style="color:rgb(71, 180, 8);">🆗 Valid Certificate found: {{ idp_validate.subject.CN|default('') }}</div>
-                            {% endif %}
+                            {% for subject in idp_validate.subjects|default([]) %}
+                                <div class="form-text" style="color:rgb(71, 180, 8);">🆗 Valid Certificate found: {{ subject }}</div>
+                            {% endfor %}
                             {% if idp_validate.validations.validTo|default(false) == true %}
                                 <div id="textHelper" class="form-text" style="color:rgb(180, 140, 8);">{{ idp_validate.validations.validTo|default('') }}</div>
                             {% endif %}
@@ -185,7 +331,7 @@
                             inputfields.idp_certificate.formtitle, 
                             {
                                 'add_field_html': error_helper|raw,
-                                helper: inputfields.idp_certificate.formexplain,
+                                helper: inputfields.idp_certificate.formexplain ~ ' ' ~ __('Several PEM blocks may be pasted one after the other.', plugin),
                             }) 
                         }}
                     </div>

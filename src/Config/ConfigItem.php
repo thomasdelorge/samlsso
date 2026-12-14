@@ -305,33 +305,63 @@ class ConfigItem    //NOSONAR
         ];
     }
 
-    // Im not yet happy with the structure and complexity.
-    // Should be simplified.
+    /**
+     * Split a stored IdP certificate value into its PEM blocks.
+     * A value without PEM markers is returned as is.
+     *
+     * @param string $value One or more concatenated PEM certificates.
+     * @return list<string>
+     */
+    public static function splitCertificates(string $value): array
+    {
+        preg_match_all('/-----BEGIN CERTIFICATE-----[^-]+-----END CERTIFICATE-----/', $value, $matches);
+        if (!empty($matches[0])) {
+            return $matches[0];
+        }
+        return trim($value) === '' ? [] : [trim($value)];
+    }
+
+    // Accepts several concatenated PEM blocks (IdP key rotation).
     protected function idp_certificate(mixed $var): array //NOSONAR
     {
         // Is a required field!
+        $required = __('⭕ Valid Idp X509 certificate is required! (base64 encoded)', PLUGIN_NAME);
+        $blocks = self::splitCertificates((string) $var);
         $e = false;
         $certificate = '';
-        if (empty($var)) {
-            $e = __('⭕ Valid Idp X509 certificate is required! (base64 encoded)', PLUGIN_NAME);
-        } else {
-            $parsed = ConfigItem::parseX509Certificate($var);
-            if ($parsed) {
-                if (!array_key_exists('subject', $parsed)) {
-                    if (array_key_exists('validations', $parsed)) {
-                        $e = $parsed['validations'];
-                    } else {
-                        $e = __('⭕ Valid Idp X509 certificate is required! (base64 encoded)', PLUGIN_NAME);
-                    }
-                } else {
-                    $certificate = $parsed;
-                    if (!empty($parsed['validations'])) {
-                        $e = implode('<br>', $parsed['validations']);
-                    }
-                }
-            } else {
-                $e = __('⭕ Valid Idp X509 certificate is required! (base64 encoded)', PLUGIN_NAME);
+        $warnings = [];
+        $subjects = [];
+        $usable = 0;
+
+        // A truncated block would otherwise be dropped silently.
+        if (empty($blocks) || substr_count((string) $var, 'BEGIN CERTIFICATE') > count($blocks)) {
+            $e = $required;
+            $blocks = [];
+        }
+
+        foreach ($blocks as $block) {
+            $parsed = $this->parseX509Certificate($block);
+            if (!$parsed || !array_key_exists('subject', $parsed)) {
+                $e = empty($parsed['validations']) ? $required : implode('<br>', (array) $parsed['validations']);
+                break;
             }
+            $certificate = $certificate ?: $parsed;
+            $subjects[] = (string) ($parsed['subject']['CN'] ?? '');
+            if (empty($parsed['validations'])) {
+                $usable++;
+            }
+            foreach ($parsed['validations'] as $key => $message) {
+                $warnings[$key] = isset($warnings[$key]) ? $warnings[$key] . ' / ' . $message : $message;
+            }
+        }
+
+        if ($certificate) {
+            $certificate['validations'] = $warnings;
+            $certificate['subjects'] = $subjects;
+        }
+        // One valid certificate is enough: an outdated one in the bundle must not disable the IdP.
+        if (!$e && $usable === 0 && $warnings) {
+            $e = implode('<br>', $warnings);
         }
 
         return [
@@ -1220,6 +1250,58 @@ class ConfigItem    //NOSONAR
         $table .= '<div class="mt-2 text-muted" style="font-size: 0.75rem;">' . __('Ensure GLPI\'s timezone usage configuration is enabled (under Setup > General > System), MySQL timezone tables are loaded, or PHP\'s date.timezone matches the database timezone.', PLUGIN_NAME) . '</div>';
 
         return ['isValid' => true, 'htmlTable' => $table];
+    }
+
+    /**
+     * Validates the optional IdP metadata URL: HTTPS only, any host and port.
+     *
+     * @param mixed $var Raw input value.
+     * @return array<string, mixed>
+     */
+    protected function idp_metadata_url(mixed $var): array
+    {
+        $var = trim((string) $var);
+        $error = false;
+        if ($var !== '') {
+            $parts = parse_url($var);
+            if (
+                strlen($var) > 255 ||
+                !filter_var($var, FILTER_VALIDATE_URL) ||
+                strtolower((string) ($parts['scheme'] ?? '')) !== 'https' ||
+                isset($parts['user']) || isset($parts['pass'])
+            ) {
+                $error = __('⭕ Invalid metadata URL, use https://host[:port]/path without credentials.', PLUGIN_NAME);
+            }
+        }
+
+        return [
+            ConfigItem::FORMEXPLAIN => __('HTTPS URL of the IdP SAML metadata, used to import and refresh the IdP settings.', PLUGIN_NAME),
+            ConfigItem::FORMTITLE   => __('METADATA URL', PLUGIN_NAME),
+            ConfigItem::EVAL        => $error ? ConfigItem::INVALID : ConfigItem::VALID,
+            ConfigItem::VALUE       => $var,
+            ConfigItem::FIELD       => __FUNCTION__,
+            ConfigItem::VALIDATOR   => __METHOD__,
+            ConfigItem::ERRORS      => $error,
+        ];
+    }
+
+    /**
+     * Validates the daily metadata refresh switch.
+     *
+     * @param mixed $var Raw input value.
+     * @return array<string, mixed>
+     */
+    protected function idp_metadata_auto_refresh(mixed $var): array
+    {
+        return array_merge(
+            [
+                ConfigItem::FORMEXPLAIN => __('Refresh the SSO and SLO URLs and signing certificates from the metadata URL every 24 hours.', PLUGIN_NAME),
+                ConfigItem::FORMTITLE   => __('AUTOMATIC REFRESH', PLUGIN_NAME),
+                ConfigItem::FIELD       => __FUNCTION__,
+                ConfigItem::VALIDATOR   => __METHOD__,
+            ],
+            ConfigItem::handleAsBool($var, ConfigEntity::IDP_METADATA_AUTO_REFRESH)
+        );
     }
 
     /**

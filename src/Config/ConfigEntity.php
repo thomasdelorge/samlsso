@@ -91,6 +91,8 @@ class ConfigEntity extends ConfigItem
     public const IDP_SSO_URL     = 'idp_single_sign_on_service';             // Identity provider Single Sign On Url
     public const IDP_SLO_URL     = 'idp_single_logout_service';              // Identity provider Logout Url
     public const IDP_CERTIFICATE = 'idp_certificate';                        // Identity provider certificate
+    public const IDP_METADATA_URL = 'idp_metadata_url';                      // HTTPS URL of the IdP metadata
+    public const IDP_METADATA_AUTO_REFRESH = 'idp_metadata_auto_refresh';    // Daily refresh from that URL
     public const AUTHN_CONTEXT   = 'requested_authn_context';                // Requested authn context (to be provided by Idp)
     public const AUTHN_COMPARE   = 'requested_authn_context_comparison';     // Requested authn context comparison (to be evaluated by Idp)
     public const ENCRYPT_NAMEID  = 'security_nameidencrypted';               // Encrypt nameId field using service provider certificate
@@ -987,8 +989,9 @@ class ConfigEntity extends ConfigItem
     {
         global $CFG_GLPI;
         if ($this->isValid()) {
+            $idpCerts = self::splitCertificates((string) $this->fields[ConfigEntity::IDP_CERTIFICATE]);
 
-            return [
+            $config = [
                 'strict'                                => (bool) $this->fields[ConfigEntity::STRICT],
                 'debug'                                 => (bool) $this->fields[ConfigEntity::DEBUG],
                 'baseurl'                               => null,
@@ -1016,7 +1019,7 @@ class ConfigEntity extends ConfigItem
                     'singleLogoutService'               => [
                         'url'                           => $this->fields[ConfigEntity::IDP_SLO_URL],
                     ],
-                    'x509cert'                          => $this->fields[ConfigEntity::IDP_CERTIFICATE],
+                    'x509cert'                          => $idpCerts[0] ?? '',
                 ],
                 'compress'                              => [
                     'requests'                          => (bool) $this->fields[ConfigEntity::COMPRESS_REQ],
@@ -1060,6 +1063,13 @@ class ConfigEntity extends ConfigItem
                     'lowercaseUrlencoding'          => (bool) $this->fields[ConfigEntity::LOWERCASE_URL],
                 ]
             ];
+
+            // php-saml accepts a signature from any of these, which covers IdP key rotation.
+            if (count($idpCerts) > 1) {
+                $config['idp']['x509certMulti'] = ['signing' => $idpCerts];
+            }
+
+            return $config;
         } else {
             // ConfigEntity was not usable!
             return [];

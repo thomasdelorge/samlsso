@@ -1,3 +1,6 @@
+**Unreleased**
+- Added https://github.com/DonutsNL/samlsso/issues/206: import IdP settings from SAML metadata (HTTPS URL or pasted XML) with a preview, refresh them on demand or daily (opt-in per IdP, `refreshIdpMetadata` automatic action), and trust several IdP signing certificates at once (concatenated PEM blocks) so key rotation does not interrupt logins.
+
 **V1.4.0**
 - Promoted `v1.4.0` to official stable release following positive `v1.4.0-rc1` community verification (https://github.com/DonutsNL/samlsso/issues/204): fixed emergency local-login bypass verification between `LoginFlow::interceptBypass()` and `setup.php` using session-bound HMAC-SHA256 proofs (`LoginFlow::hasValidBypassSession()` without storing plaintext secrets in `$_SESSION`), updated `README.md`, removed unpublished `1.3.2` descriptor entry from `samlsso.xml`, aligned ACS helper typo with `main`, and rebuilt `release/samlsso.zip`.
 - Restructured `README.md` for https://github.com/DonutsNL/samlsso/issues/203 to announce `v1.4.0-rc1` (including SCIM 2.0 `Beta`), solicit community testing feedback, and organize Project Wiki, requirements, ADR, and contributor references.

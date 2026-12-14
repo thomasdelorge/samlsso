@@ -537,6 +537,8 @@ class Config extends ConfigCompat
             `idp_single_sign_on_service`    VARCHAR(128) NOT NULL,
             `idp_single_logout_service`     VARCHAR(128) NOT NULL,
             `idp_certificate`               TEXT NOT NULL,
+            `idp_metadata_url`              VARCHAR(255) NOT NULL DEFAULT '',
+            `idp_metadata_auto_refresh`     tinyint NOT NULL DEFAULT '0',
             `requested_authn_context`       TEXT NOT NULL,
             `requested_authn_context_comparison` VARCHAR(25) NOT NULL,
             `security_nameidencrypted`      tinyint NOT NULL DEFAULT '0',
@@ -655,6 +657,14 @@ class Config extends ConfigCompat
 
             if (!$DB->fieldExists($table, ConfigEntity::SCIM_GROUP_POLICY, false)) {
                 $migration->addField($table, ConfigEntity::SCIM_GROUP_POLICY, 'string', ['value' => 'create_scoped']);
+            }
+
+            if (!$DB->fieldExists($table, ConfigEntity::IDP_METADATA_URL, false)) {
+                $migration->addField($table, ConfigEntity::IDP_METADATA_URL, 'string', ['value' => '']);
+            }
+
+            if (!$DB->fieldExists($table, ConfigEntity::IDP_METADATA_AUTO_REFRESH, false)) {
+                $migration->addField($table, ConfigEntity::IDP_METADATA_AUTO_REFRESH, 'bool', ['value' => '0']);
             }
 
             $migration->migrationOneTable($table);

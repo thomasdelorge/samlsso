@@ -78,6 +78,8 @@ class ConfigDefaultTpl {
                  ConfigEntity::IDP_SSO_URL      => 'https://login.microsoftonline.com/[APPID]/saml2',
                  ConfigEntity::IDP_SLO_URL      => 'https://login.microsoftonline.com/[APPID]/saml2',
                  ConfigEntity::IDP_CERTIFICATE  => '',
+                 ConfigEntity::IDP_METADATA_URL => '',
+                 ConfigEntity::IDP_METADATA_AUTO_REFRESH => false,
                  ConfigEntity::AUTHN_CONTEXT    => 'none',
                  ConfigEntity::AUTHN_COMPARE    => 'exact',
                  ConfigEntity::ENCRYPT_NAMEID   => false,

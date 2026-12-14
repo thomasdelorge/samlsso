@@ -43,6 +43,7 @@
 ### Operations, Administration & Security
 - **Audit Trails & Diagnostics**: Phase-by-phase login trace logging and on-demand sanitized diagnostic popovers for TLS reverse proxies (`X-Forwarded-*`) and clock synchronization.
 - **SP Certificate Management & Encrypted Secrets**: Built-in OpenSSL certificate/key generator (`RSA >= 2048` / ECDSA `P-256`–`P-521`), file/env/define key source support, and `GLPIKey` encryption at rest.
+- **IdP Metadata Import**: Fill the IdP settings from SAML metadata (HTTPS URL or pasted XML) with a preview, refresh them on demand or daily, and trust several signing certificates at once during key rotation.
 - **Configuration Backup & Restore**: Export and validate/restore full IdP, claim map, and exclusion configurations directly from the UI.
 - **Content Security Policy (CSP) Ready**: Compliant with GLPI nonce-based CSP (`'csp_compliant' => true`).
 - **Localizations**: Automated localization pipeline supporting 21 languages via [Transifex](https://app.transifex.com/quinquies/samlsso/).

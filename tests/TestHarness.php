@@ -583,6 +583,8 @@ namespace GlpiPlugin\Samlsso\Config {
             public const IDP_SSO_URL     = 'idp_single_sign_on_service';
             public const IDP_SLO_URL     = 'idp_single_logout_service';
             public const IDP_CERTIFICATE = 'idp_certificate';
+            public const IDP_METADATA_URL = 'idp_metadata_url';
+            public const IDP_METADATA_AUTO_REFRESH = 'idp_metadata_auto_refresh';
             public const AUTHN_CONTEXT   = 'requested_authn_context';
             public const AUTHN_COMPARE   = 'requested_authn_context_comparison';
             public const ENCRYPT_NAMEID  = 'security_nameidencrypted';

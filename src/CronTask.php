@@ -50,6 +50,8 @@ use CommonDBTM;
 use CronTask as glpiCronTask;
 use Migration;
 use GlpiPlugin\Samlsso\LoginState;
+use GlpiPlugin\Samlsso\Config\ConfigEntity;
+use GlpiPlugin\Samlsso\Utility\IdpMetadataImporter;
 
 class CronTask extends CommonDBTM
 {
@@ -63,6 +65,8 @@ class CronTask extends CommonDBTM
         if ($name == 'cleanSessionSAML') {
                 return ['description' => __("Clean old SAML sessions", PLUGIN_NAME),
                         'parameter'   => __("SAML sessions retention period (in days, 0 for infinite)", PLUGIN_NAME)];
+        } else if ($name == 'refreshIdpMetadata') {
+                return ['description' => __("Refresh IdP settings from SAML metadata", PLUGIN_NAME)];
         } else if ($name == 'updateGeoIP') {
                 return ['description' => __("Update GeoIP offline database", PLUGIN_NAME)];
         } else {
@@ -150,6 +154,45 @@ class CronTask extends CommonDBTM
     }
 
     /**
+     * Cron action refreshing every active IdP that opted in to the daily metadata refresh.
+     * A failing IdP keeps its current settings and does not stop the others.
+     *
+     * @param glpiCronTask $task for log
+     * @return integer 0 : nothing changed, 1 : at least one IdP updated
+     */
+    public static function cronRefreshIdpMetadata(glpiCronTask $task): int
+    {
+        global $DB;
+
+        $changed = 0;
+        $rows = $DB->request([
+            'SELECT' => [ConfigEntity::ID],
+            'FROM'   => Config::getTable(),
+            'WHERE'  => [
+                ConfigEntity::IDP_METADATA_AUTO_REFRESH => 1,
+                ConfigEntity::IS_ACTIVE                 => 1,
+                ConfigEntity::IS_DELETED                => 0,
+            ],
+        ]);
+        foreach ($rows as $row) {
+            try {
+                $result = IdpMetadataImporter::refresh((int) $row[ConfigEntity::ID], 'cron');
+                $changed += !empty($result['changed']) ? 1 : 0;
+            } catch (\Throwable $e) {
+                \Toolbox::logInFile(
+                    PLUGIN_NAME . PLUGIN_SAMLSSO_LOGEVENTS,
+                    sprintf("IdP #%d metadata refresh crashed: %s\n", (int) $row[ConfigEntity::ID], $e->getMessage())
+                );
+            }
+        }
+
+        /** @var \CronTask $task */
+        $task->setVolume($changed);
+
+        return $changed > 0 ? 1 : 0;
+    }
+
+    /**
      * Register GlpiSAML plugin CronTasks
      * @param   Migration $migration    - Plugin migration information;
      * @return  void
@@ -162,7 +205,7 @@ class CronTask extends CommonDBTM
         $class = get_called_class();
         $legacyClass = 'GlpiPlugin\\Glpisaml\\CronTask';
 
-        $tasksToDeduplicate = ["cleanSessionSAML", "updateGeoIP"];
+        $tasksToDeduplicate = ["cleanSessionSAML", "updateGeoIP", "refreshIdpMetadata"];
         foreach ($tasksToDeduplicate as $taskName) {
             $iterator = $DB->request([
                 'FROM'  => $cronTable,
@@ -219,6 +262,15 @@ class CronTask extends CommonDBTM
         $task2 = "updateGeoIP";
         if (!$cron->getFromDBbyName($class, $task2)) {
             glpiCronTask::register($class, $task2, 30 * DAY_TIMESTAMP, [
+                'state' => glpiCronTask::STATE_WAITING,
+                'mode'  => glpiCronTask::MODE_EXTERNAL,
+                'param' => 0,
+            ]);
+        }
+
+        $task3 = "refreshIdpMetadata";
+        if (!$cron->getFromDBbyName($class, $task3)) {
+            glpiCronTask::register($class, $task3, DAY_TIMESTAMP, [
                 'state' => glpiCronTask::STATE_WAITING,
                 'mode'  => glpiCronTask::MODE_EXTERNAL,
                 'param' => 0,
